@@ -1,0 +1,241 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Подсчёт экзаменов (5 предметов)</title>
+  <style>
+    :root { --bg:#0f172a; --card:#111827; --ink:#e5e7eb; --muted:#9ca3af; --accent:#22d3ee; --bad:#ef4444; --ok:#22c55e; }
+    *{box-sizing:border-box}
+    body{margin:0; font-family:system-ui,-apple-system,Segoe UI,Roboto,Ubuntu,"Helvetica Neue",Arial; background:var(--bg); color:var(--ink);}
+    .wrap{max-width:940px; margin:32px auto; padding:20px}
+    h1{font-size:clamp(20px,2.5vw,28px); margin:0 0 16px; letter-spacing:.2px}
+    p.lead{margin:0 0 20px; color:var(--muted)}
+    .card{background:var(--card); border-radius:16px; padding:18px; box-shadow:0 8px 24px rgba(0,0,0,.3)}
+    .grid{display:grid; grid-template-columns:1fr 120px; gap:10px 12px}
+    .rowhead{color:var(--muted); font-size:12px; letter-spacing:.3px}
+    input[type="text"], input[type="number"]{width:100%; padding:10px 12px; border:1px solid #334155; background:#0b1220; color:var(--ink); border-radius:10px; outline:none}
+    input[type="number"]::-webkit-outer-spin-button, input[type="number"]::-webkit-inner-spin-button{appearance:none; margin:0}
+    .actions{display:flex; gap:10px; margin-top:14px}
+    button{cursor:pointer; border:0; padding:10px 14px; border-radius:12px; color:#031018; font-weight:600}
+    .primary{background:var(--accent)}
+    .ghost{background:#1f2937; color:var(--ink)}
+    .err{color:var(--bad); font-size:13px; margin-top:6px; display:none}
+
+    table{width:100%; border-collapse:collapse; margin-top:18px}
+    th,td{padding:10px 12px; border-bottom:1px solid #1f2937; text-align:left}
+    th{font-size:12px; color:var(--muted); font-weight:600}
+    .tag{display:inline-block; padding:2px 8px; border-radius:999px; font-size:12px; font-weight:700}
+    .pass{background:rgba(34,197,94,.15); color:var(--ok)}
+    .fail{background:rgba(239,68,68,.15); color:var(--bad)}
+
+    .totals{display:grid; grid-template-columns:repeat(4,1fr); gap:12px; margin-top:16px}
+    .totals .t{background:#0b1220; border:1px solid #233147; border-radius:14px; padding:14px}
+    .totals .k{font-size:12px; color:var(--muted)}
+    .totals .v{font-size:20px; font-weight:700; margin-top:4px}
+    .overall{margin-top:14px; font-weight:800}
+    .hint{margin-top:6px; color:var(--muted); font-size:12px}
+
+    @media (max-width:720px){
+      .grid{grid-template-columns:1fr;}
+      .totals{grid-template-columns:1fr 1fr}
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>Подсчёт результатов: 5 предметов</h1>
+    <p class="lead">Правила: порог по каждому предмету — <b>17</b>. Буквенная оценка: A&gt;90, B≥80, C≥70, D≥60, E≥50, иначе F. Средний % делим на 2 → шкала 0..50. Если <b>Average Point</b> &lt; 17 — <span class="tag fail">НЕ ПРОШЁЛ</span>, иначе <span class="tag pass">ПРОШЁЛ</span>.</p>
+
+    <div class="card">
+      <form id="form">
+        <div class="grid" id="grid">
+          <div class="rowhead">Название предмета</div>
+          <div class="rowhead">Балл (0..100)</div>
+          <!-- 5 строк ввода -->
+        </div>
+        <div class="err" id="err">Проверьте ввод: укажите названия и баллы от 0 до 100.</div>
+
+        <div class="actions">
+          <button type="submit" class="primary">Посчитать</button>
+          <button type="button" class="ghost" id="resetBtn">Сброс</button>
+          <button type="button" class="ghost" id="pdfBtn">Скачать PDF</button>
+        </div>
+      </form>
+
+      <div id="results" style="display:none">
+        <table>
+          <thead>
+            <tr>
+              <th>Предмет</th>
+              <th>Балл</th>
+              <th>Порог</th>
+              <th>Статус</th>
+            </tr>
+          </thead>
+          <tbody id="tbody"></tbody>
+        </table>
+
+        <div class="totals">
+          <div class="t"><div class="k">Финальная сумма</div><div class="v" id="sumV">0.00</div></div>
+          <div class="t"><div class="k">Средний % (0..100)</div><div class="v" id="avgV">0.00</div></div>
+          <div class="t"><div class="k">Average Point (0..50)</div><div class="v" id="avg50V">0.00</div></div>
+          <div class="t"><div class="k">Общий статус</div><div class="v" id="overallV">—</div></div>
+        </div>
+        <div class="hint">Примечание: индивидуальный предмет считается пройдённым, если его балл ≥ 17.</div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // === ЛОГИКА КАК В ВЕРСИИ ДЛЯ NODE: ПРАВИЛА И ФУНКЦИИ НЕ ИЗМЕНЕНЫ ===
+    const N = 5;
+    const PASS_MARK = 17;
+
+    function gradeLetter(score) {
+      if (score > 90) return "A";
+      if (score >= 80) return "B";
+      if (score >= 70) return "C";
+      if (score >= 60) return "D";
+      if (score >= 50) return "E";
+      return "F";
+    }
+
+    // — Генерируем 5 строк ввода
+    const grid = document.getElementById('grid');
+    for (let i = 0; i < N; i++) {
+      const name = document.createElement('input');
+      name.type = 'text';
+      name.placeholder = `Предмет ${i+1}`;
+      name.id = `name_${i}`;
+
+      const score = document.createElement('input');
+      score.type = 'number';
+      score.placeholder = '0..100';
+      score.min = '0';
+      score.max = '100';
+      score.step = '0.01';
+      score.id = `score_${i}`;
+
+      grid.appendChild(name);
+      grid.appendChild(score);
+    }
+
+    const form = document.getElementById('form');
+    const err = document.getElementById('err');
+    const results = document.getElementById('results');
+    const tbody = document.getElementById('tbody');
+    const sumV = document.getElementById('sumV');
+    const avgV = document.getElementById('avgV');
+    const avg50V = document.getElementById('avg50V');
+    const overallV = document.getElementById('overallV');
+
+    form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      err.style.display = 'none';
+
+      let names = [], scores = [], passed = [];
+      for (let i = 0; i < N; i++) {
+        const n = document.getElementById(`name_${i}`).value.trim();
+        const sRaw = document.getElementById(`score_${i}`).value;
+        const s = parseFloat(sRaw);
+        if (!n || isNaN(s) || s < 0 || s > 100) {
+          err.style.display = 'block';
+          results.style.display = 'none';
+          return;
+        }
+        names.push(n);
+        scores.push(s);
+        passed.push(s >= PASS_MARK);
+      }
+
+      // Подсчёты
+      const sum = scores.reduce((a,b)=>a+b,0);
+      const avgPercent = sum / N;      // 0..100
+      const avgPoint50 = avgPercent / 2; // 0..50
+      const overallPass = avgPoint50 >= PASS_MARK; // как в описании
+
+      // Рендер таблицы
+      tbody.innerHTML = '';
+      for (let i=0;i<N;i++){
+        const tr = document.createElement('tr');
+        const letter = gradeLetter(scores[i]);
+        const passStr = passed[i] ? `Прошёл (${letter})` : 'Не прошёл';
+        tr.innerHTML = `
+          <td>${escapeHtml(names[i])}</td>
+          <td>${scores[i].toFixed(2)}</td>
+          <td>${PASS_MARK}</td>
+          <td>
+            <span class="tag ${passed[i] ? 'pass':'fail'}">${passStr}</span>
+          </td>`;
+        tbody.appendChild(tr);
+      }
+
+      sumV.textContent = sum.toFixed(2);
+      avgV.textContent = avgPercent.toFixed(2);
+      avg50V.textContent = avgPoint50.toFixed(2);
+      overallV.innerHTML = overallPass
+        ? '<span class="tag pass">ПРОШЁЛ</span>'
+        : '<span class="tag fail">НЕ ПРОШЁЛ</span>';
+
+      results.style.display = 'block';
+    });
+
+    document.getElementById('resetBtn').addEventListener('click', () => {
+      for (let i=0;i<N;i++){
+        document.getElementById(`name_${i}`).value = '';
+        document.getElementById(`score_${i}`).value = '';
+      }
+      document.getElementById('tbody').innerHTML = '';
+      document.getElementById('results').style.display = 'none';
+      err.style.display = 'none';
+    });
+
+    function escapeHtml(s){
+      return s.replace(/[&<>"']/g, c=>({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"}[c]));
+    }
+  </script>    <!-- Библиотеки для сохранения в PDF -->
+    <script src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"></script>
+    <script>
+      // Кнопка скачивания PDF
+      document.getElementById('pdfBtn').addEventListener('click', async () => {
+        const block = document.getElementById('results'); // сохраняем всю карточку с результатами
+        const hasResults = document.getElementById('results').style.display !== 'none';
+        if (!hasResults) {
+          alert('Сначала введите данные и нажмите «Посчитать».');
+          return;
+        }
+        // Немного улучшим рендер перед снимком
+        block.classList.add('print-ready');
+        await new Promise(r => setTimeout(r, 50));
+
+        // Делаем снимок блока
+        const canvas = await html2canvas(block, {scale: 2, useCORS: true, backgroundColor: '#ffffff'});
+        const imgData = canvas.toDataURL('image/png');
+
+        const { jsPDF } = window.jspdf;
+        const pdf = new jsPDF({ orientation: 'p', unit: 'pt', format: 'a4' });
+        const pageWidth = pdf.internal.pageSize.getWidth();
+        const pageHeight = pdf.internal.pageSize.getHeight();
+        const margin = 24; // поля
+        let imgWidth = pageWidth - margin * 2;
+        let imgHeight = canvas.height * imgWidth / canvas.width;
+
+        // Если не помещается по высоте — масштабируем к странице
+        if (imgHeight > pageHeight - margin * 2) {
+          const scale = (pageHeight - margin * 2) / imgHeight;
+          imgWidth *= scale;
+          imgHeight *= scale;
+        }
+
+        const x = (pageWidth - imgWidth) / 2;
+        const y = (pageHeight - imgHeight) / 2;
+        pdf.addImage(imgData, 'PNG', x, y, imgWidth, imgHeight, undefined, 'FAST');
+        pdf.save('results.pdf');
+
+        block.classList.remove('print-ready');
+      });
+    </script>
+  </body>
+</html>
